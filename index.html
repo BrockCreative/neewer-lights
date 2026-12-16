@@ -6,29 +6,36 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Neewer Lights</title>
 <style>
-:root{--bg:#0d1117;--card:#161b22;--line:#30363d;--txt:#e6edf3;--dim:#8b949e;--acc:#3b82f6;--ok:#22c55e;--bad:#ef4444}
+:root{--bg:#0d1117;--card:#161b22;--line:#30363d;--txt:#e6edf3;--dim:#8b949e;--acc:#3b82f6;--ok:#22c55e;--bad:#ef4444;--warn:#f59e0b}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:16px -apple-system,system-ui,sans-serif;padding:16px 14px 60px;padding-top:max(16px,env(safe-area-inset-top))}
 h1{font-size:22px;margin:0 0 4px}.sub{color:var(--dim);font-size:13px;margin-bottom:14px}
 button{font:inherit;border:0;border-radius:12px;padding:12px 14px;background:#21262d;color:var(--txt);font-weight:600}
-button.p{background:var(--acc)}button.on{background:var(--ok);color:#000}button.off{background:#21262d}
+button.p{background:var(--acc)}button.on{background:var(--ok);color:#000}button.off{background:#21262d}button.sm{padding:8px 10px;font-size:14px}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.grow{flex:1}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin:12px 0}
-.card h2{font-size:17px;margin:0;flex:1}.st{font-size:12px;color:var(--dim)}
+.card h2{font-size:17px;margin:0;flex:1;word-break:break-word}.st{font-size:12px;color:var(--dim);margin-top:2px;word-break:break-word}
 label{display:block;font-size:13px;color:var(--dim);margin:12px 0 4px}
 input[type=range]{width:100%;height:34px;accent-color:var(--acc)}
 select,input[type=text]{font:inherit;background:#0d1117;color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:8px;width:100%}
 .hue{background:linear-gradient(90deg,red,#ff0,lime,cyan,blue,#f0f,red);border-radius:8px}
-.warn{background:#3b1d1d;border:1px solid #7f1d1d;border-radius:12px;padding:12px;font-size:14px}
-details{margin-top:10px;font-size:14px}summary{color:var(--dim)}
-.log{font:11px ui-monospace,monospace;color:var(--dim);white-space:pre-wrap;max-height:160px;overflow:auto;margin-top:8px}
+.warn{background:#3b1d1d;border:1px solid #7f1d1d;border-radius:12px;padding:12px;font-size:14px;margin:10px 0}
+.note{background:#1c2a3d;border:1px solid #1f4068;border-radius:12px;padding:10px;font-size:13px;margin:10px 0}
+.note.w{background:#3a2d10;border-color:#7a5a12}
+details{margin-top:10px;font-size:14px}summary{color:var(--dim);padding:4px 0}
+pre,.log{font:11px ui-monospace,monospace;color:var(--dim);white-space:pre-wrap;word-break:break-all;max-height:220px;overflow:auto;margin:8px 0 0}
 .seg{display:flex;gap:6px;margin-top:10px}.seg button{flex:1;padding:9px}.seg button.sel{background:var(--acc)}
+.badge{font-size:11px;border:1px solid var(--line);border-radius:8px;padding:2px 6px;color:var(--dim);margin-left:4px}
+.badge.y{color:var(--ok);border-color:#1d5a32}
+.chk{display:flex;gap:14px;flex-wrap:wrap;font-size:14px;margin-top:8px}.chk label{margin:0;color:var(--txt);display:flex;gap:6px;align-items:center}
 </style>
 </head>
 <body>
 <h1>Neewer Lights</h1>
 <div class="sub">Phone → light over Bluetooth. Close the Neewer app first (a light talks to one app at a time).</div>
-<div id="nobt" class="warn" style="display:none">This browser has no Bluetooth access. On iPhone, open this page in the free <b>Bluefy</b> app (App Store), not Safari.</div>
-<div class="row"><button class="p grow" id="add">+ Add light</button><button id="addAll">Show all devices</button></div>
+<div id="nobt" class="warn" style="display:none">This browser has no Bluetooth access. On iPhone, open this page in <b>Bluefy</b>, not Safari.</div>
+
+<div class="row"><button class="p grow" id="add">+ Find lights</button></div>
+<div class="note">Find lights shows <b>every</b> Bluetooth device nearby (no filters). Pick your light from the list. Unknown devices are only <i>inspected</i> until you tap Enable controls.</div>
 
 <div class="card" id="allCard" style="display:none">
   <div class="row"><h2>All lights</h2><button id="allOn" class="on">On</button><button id="allOff">Off</button></div>
@@ -41,146 +48,291 @@ details{margin-top:10px;font-size:14px}summary{color:var(--dim)}
   <div id="preList" class="row" style="margin-top:10px"></div>
 </div>
 <div id="lights"></div>
-<details><summary>Log</summary><div class="log" id="log"></div></details>
+
+<div class="card">
+  <div class="row"><h2>Bluetooth diagnostics</h2><button class="sm" id="dgCopy">Copy report</button></div>
+  <pre id="dgReport" style="max-height:300px"></pre>
+  <div class="row" style="margin-top:10px"><button class="sm grow" id="dgScan">Passive scan (if supported)</button></div>
+  <pre id="dgScanOut"></pre>
+  <details><summary>Event log</summary><div class="log" id="log"></div></details>
+</div>
 
 <script>
-const SVC='69400001-b5a3-f393-e0a9-e50e24dcca99', CTL='69400002-b5a3-f393-e0a9-e50e24dcca99';
-// Lights already identified from the PC scan (10 Dec 2026). iPhones hide MAC addresses, so known ones live here.
-const KNOWN={
-  'NEEWER-RGB168':{model:'RGB168',proto:'lite',mac:'FC:51:5A:6C:1C:A8',tmin:2500,tmax:8500,rgb:true},
-  '20220014':{model:'CB60B',proto:'cb60b',mac:'D1:A1:78:0A:55:6D',tmin:3200,tmax:5600,rgb:false},
-};
-const PROTOS={auto:'Auto (try all)',classic:'Classic',cb60b:'CB60B / COB',lite:'Infinity-lite',inf:'Infinity (needs MAC)'};
-const $=id=>document.getElementById(id), logEl=$('log');
-const log=m=>{logEl.textContent=new Date().toLocaleTimeString()+' '+m+'\n'+logEl.textContent.slice(0,4000)};
-const lights=[];
-const store=JSON.parse(localStorage.getItem('nw')||'{}'); const save=()=>localStorage.setItem('nw',JSON.stringify(store));
-
-function guess(name){
-  name=name||'';
-  for(const k in KNOWN) if(name.includes(k)) return {...KNOWN[k]};
-  const m=name.match(/^XT-([0-9A-F]{12})$/i);
-  if(m) return {model:'XT light',proto:'auto',mac:m[1].match(/../g).join(':'),tmin:2700,tmax:6500,rgb:false};
-  if(/RGB/i.test(name)) return {model:name,proto:'auto',mac:'',tmin:2500,tmax:10000,rgb:true};
-  return {model:name||'Light',proto:'auto',mac:'',tmin:2700,tmax:6500,rgb:false};
+//#CORE-START
+const SVC='69400001-b5a3-f393-e0a9-e50e24dcca99', CTL='69400002-b5a3-f393-e0a9-e50e24dcca99', NTF='69400003-b5a3-f393-e0a9-e50e24dcca99';
+const AUX='7f510004-b5a3-f393-e0a9-e50e24dcca9e';
+// name, tempMin, tempMax, cctOnly, infinityMode, [special proto]  -- from taburineagle/NeewerLite-Python masterNeewerLightList (+ keefo/NeewerLite for CB60B)
+const SPECS=[
+['Apollo',5600,5600,1,0],['BH-30S RGB',2500,10000,0,1],['CB60 RGB',2500,6500,0,1],['CL124',2500,10000,0,2],['GL1',2900,7000,1,0],['GL1C',2900,7000,0,1],
+['HB80C',2500,7500,0,1],['MS60B',2700,6500,1,1],['NL140',3200,5600,1,0],['RGB C80',2500,10000,0,1],['RGB CB60',2500,10000,0,1],['RGB1',3200,5600,0,1],
+['RGB1000',2500,10000,0,1],['RGB1200',2500,10000,0,1],['RGB140',2500,10000,0,1],['RGB168',2500,8500,0,2],['RGB176',3200,5600,0,0],['RGB176 A1',2500,10000,0,0],
+['RGB18',3200,5600,0,0],['RGB190',3200,5600,0,0],['RGB450',3200,5600,0,0],['RGB480',3200,5600,0,0],['RGB512',2500,10000,0,1],['RGB530',3200,5600,0,0],
+['RGB530PRO',3200,5600,0,0],['RGB650',3200,5600,0,0],['RGB660',3200,5600,0,0],['RGB660PRO',3200,5600,0,0],['RGB800',2500,10000,0,1],['RGB960',3200,5600,0,0],
+['RGB-P200',3200,5600,0,0],['RGB-P280',3200,5600,0,0],['SL70',3200,8500,0,0],['SL80',3200,8500,0,0],['SL90',2500,10000,0,1],['SL90 Pro',2500,10000,0,1],
+['SNL1320',3200,5600,1,0],['SNL1920',3200,5600,1,0],['SNL480',3200,5600,1,0],['SNL530',3200,5600,1,0],['SNL660',3200,5600,1,0],['SNL960',3200,5600,1,0],
+['SRP16',3200,5600,1,0],['SRP18',3200,5600,1,0],['TL60',2500,10000,0,1],['WRP18',3200,5600,1,0],['ZK-RY',5600,5600,0,0],['ZRP16',3200,5600,1,0],
+['CB60B',3200,5600,1,0,'cb60b']  // last = wins (scan is reversed). Classic-protocol 87 05 packet, white only (keefo lights.json type 31)
+];
+const NEW_NAMES=[['20200015','RGB1'],['20200037','SL90'],['20200049','RGB1200'],['20210006','Apollo 150D'],['20210007','RGB C80'],['20210012','CB60 RGB'],
+['20210018','BH-30S RGB'],['20210034','MS60B'],['20210035','MS60C'],['20210036','TL60 RGB'],['20210037','CB200B'],['20220014','CB60B'],['20220016','PL60C'],
+['20220035','MS150B'],['20220041','AS600B'],['20220043','FS150B'],['20220046','RP19C'],['20220051','CB100C'],['20220055','CB300B'],['20220057','SL90 Pro'],
+['20230021','BH-30S RGB'],['20230022','HS60B'],['20230025','RGB1200'],['20230031','TL120C'],['20230050','FS230 5600K'],['20230051','FS230B'],
+['20230052','FS150 5600K'],['20230064','TL60 RGB'],['20230080','MS60C'],['20230092','RGB1200'],['20230108','HB80C']];
+// MACs learned earlier (Infinity lights need their MAC inside each command; iOS hides it)
+const KNOWN_MAC={'NEEWER-RGB168':'FC:51:5A:6C:1C:A8','NW-20220014&C6360500':'D1:A1:78:0A:55:6D'};
+const NEEWER_NAME=/NEEWER|^NW-|NWR|^SL|^NH-|^XT-|^NEE/i;
+function correctName(n){for(const [k,v] of NEW_NAMES) if((n||'').includes(k)) return v; return n||'';}
+function norm(s){return (s||'').toUpperCase().replace(/[\s_-]/g,'');}
+function findSpec(n){ if(!n) return null;
+  for(let i=SPECS.length-1;i>=0;i--) if(n.includes(SPECS[i][0])) return SPECS[i];
+  const N=norm(n); for(let i=SPECS.length-1;i>=0;i--) if(N.includes(norm(SPECS[i][0]))) return SPECS[i];
+  return null; }
+// Work out what a device is from its advertised name alone (no commands sent).
+function identify(name){
+  const raw=name||'', corr=correctName(raw), spec=findSpec(corr)||findSpec(raw);
+  let mac=''; for(const k in KNOWN_MAC) if(raw.includes(k)) mac=KNOWN_MAC[k];
+  const x=raw.match(/^XT-([0-9A-F]{12})$/i); if(x) mac=x[1].match(/../g).join(':').toUpperCase();
+  const neewerNamed=NEEWER_NAME.test(raw)||corr!==raw;
+  if(spec) return {model:corr&&corr!==raw?corr:spec[0],known:true,neewerNamed:true,proto:'auto',special:spec[5]||'',mac,tmin:spec[1],tmax:spec[2],
+      cctOnly:!!spec[3],inf:spec[4],caps:{bri:true,cct:true,rgb:!spec[3]},why:'matched spec "'+spec[0]+'"'};
+  const rgb=/RGB/i.test(raw);
+  return {model:raw||'Unknown device',known:false,neewerNamed,proto:'auto',special:'',mac,tmin:3200,tmax:5600,cctOnly:false,inf:0,
+      caps:{bri:true,cct:true,rgb},why:neewerNamed?'Neewer-style name, model not in table (assuming classic protocol)':'not recognised'};
+}
+function resolveProto(c){
+  if(c.proto&&c.proto!=='auto') return c.proto;
+  if(c.special) return c.special;
+  if(c.inf===2) return 'lite';
+  if(c.inf===1) return macB(c.mac).length===6?'inf':'classic';
+  return c.cctOnly?'splitcct':'classic';
 }
 const ck=a=>[...a,a.reduce((s,v)=>s+v,0)&255];
-const macB=m=>(m||'').split(':').filter(Boolean).map(h=>parseInt(h,16));
-// Build the packet list for one command in the chosen protocol.
+const macB=m=>(m||'').split(':').filter(Boolean).map(h=>parseInt(h,16)).filter(v=>!isNaN(v));
+// Packet list for one command: 'power' | 'cct' | 'hsi'
 function packets(L,cmd){
-  const p=L.cfg.proto, mac=macB(L.cfg.mac), hasMac=mac.length===6, out=[];
-  const want=x=>p===x||p==='auto';
+  const p=resolveProto(L.cfg), mac=macB(L.cfg.mac), hasMac=mac.length===6, out=[], all=p==='all';
+  const w=x=>all||p===x;
   const bri=Math.round(L.s.b), cct=Math.max(25,Math.min(100,Math.round(L.s.t/100))), gm=50;
-  if(cmd==='power'){
-    const on=L.s.on;
-    if(want('classic')||want('cb60b')||want('lite')) out.push(ck([0x78,0x81,1,on?1:2]));
-    if(want('inf')&&hasMac) out.push(ck([0x78,0x8D,8,...mac,0x81,on?1:0]));
+  if(cmd==='power'){ const on=L.s.on;
+    if(all||['classic','splitcct','cb60b','lite'].includes(p)) out.push(ck([0x78,0x81,1,on?1:2]));
+    if(w('inf')&&hasMac) out.push(ck([0x78,0x8D,8,...mac,0x81,on?1:0]));
   }else if(cmd==='cct'){
-    if(want('cb60b')) out.push(ck([0x78,0x87,5,bri,cct,0x32,0,0]));
-    if(want('lite')) out.push(ck([0x78,0x87,3,bri,cct,gm]));
-    if(want('classic')){out.push(ck([0x78,0x87,2,bri,cct]));out.push(ck([0x78,0x82,1,bri]),ck([0x78,0x83,1,cct]));}
-    if(want('inf')&&hasMac) out.push(ck([0x78,0x90,11,...mac,0x87,bri,cct,gm,4]));
-  }else if(cmd==='hsi'){
-    const h=Math.round(L.s.h), s=Math.round(L.s.sat);
-    if(want('classic')||want('lite')||want('cb60b')) out.push(ck([0x78,0x86,4,h&255,h>>8,s,bri]));
-    if(want('inf')&&hasMac) out.push(ck([0x78,0x8F,12,...mac,0x86,h&255,h>>8,s,bri,0]));
+    if(w('cb60b')) out.push(ck([0x78,0x87,5,bri,cct,0x32,0,0]));
+    if(w('lite')) out.push(ck([0x78,0x87,3,bri,cct,gm]));
+    if(w('classic')) out.push(ck([0x78,0x87,2,bri,cct]));
+    if(w('splitcct')) out.push(ck([0x78,0x82,1,bri]),ck([0x78,0x83,1,cct]));
+    if(w('inf')&&hasMac) out.push(ck([0x78,0x90,11,...mac,0x87,bri,cct,gm,4]));
+  }else if(cmd==='hsi'){ const h=Math.round(L.s.h), s=Math.round(L.s.sat);
+    if(all||['classic','lite'].includes(p)) out.push(ck([0x78,0x86,4,h&255,h>>8,s,bri]));
+    if(w('inf')&&hasMac) out.push(ck([0x78,0x8F,12,...mac,0x86,h&255,h>>8,s,bri,0]));
   }
   return out;
 }
+//#CORE-END
+const PROTOS={auto:'Auto (from model)',classic:'Classic (older RGB panels)',splitcct:'Classic white-only (split bri/temp)',cb60b:'CB60B / COB',lite:'Infinity-lite',inf:'Infinity (needs MAC)',all:'Try everything'};
+const $=id=>document.getElementById(id), logEl=$('log');
+const log=m=>{logEl.textContent=new Date().toLocaleTimeString()+' '+m+'\n'+logEl.textContent.slice(0,6000)};
+const errs=[]; const pushErr=(who,m)=>{errs.unshift(new Date().toLocaleTimeString()+' '+who+': '+m); errs.length=Math.min(errs.length,15); log('ERROR '+who+': '+m); drawDiag();};
 const hex=a=>a.map(v=>v.toString(16).padStart(2,'0')).join(' ');
+const lights=[];
+const store=JSON.parse(localStorage.getItem('nw')||'{}'); const save=()=>localStorage.setItem('nw',JSON.stringify(store));
+const u16=n=>'0000'+n.toString(16).padStart(4,'0')+'-0000-1000-8000-00805f9b34fb';
+const OPT=[SVC,AUX,'generic_access','generic_attribute','device_information','battery_service','6e400001-b5a3-f393-e0a9-e50e24dcca9e',
+  u16(0xff00),u16(0xffe0),u16(0xfff0),u16(0xfee7),u16(0xfe59),u16(0xae00),u16(0xa002),u16(0x1812),u16(0x180f)];
+const SVC_NAMES={[SVC]:'Neewer control',[AUX]:'Neewer aux (7f51…)',[CTL]:'control (write)',[NTF]:'status (notify)',
+  '7f510005-b5a3-f393-e0a9-e50e24dcca9e':'aux notify/write','7f510006-b5a3-f393-e0a9-e50e24dcca9e':'aux write'};
+let connChain=Promise.resolve();
+const enqueue=fn=>{const p=connChain.then(fn,fn); connChain=p.then(()=>new Promise(r=>setTimeout(r,300)),()=>new Promise(r=>setTimeout(r,300))); return p;};
+
 async function write(L,pk){
   if(!L.ch) return;
   for(const a of pk){
     const u=new Uint8Array(a);
-    try{ if(L.ch.writeValueWithoutResponse && L.ch.properties.writeWithoutResponse) await L.ch.writeValueWithoutResponse(u); else await L.ch.writeValue(u); }
-    catch(e){ log(L.cfg.model+' write failed: '+e.message); }
+    try{ if(L.ch.properties.writeWithoutResponse && L.ch.writeValueWithoutResponse) await L.ch.writeValueWithoutResponse(u); else await L.ch.writeValue(u); }
+    catch(e){ pushErr(L.cfg.model,'write failed: '+e.message); }
     await new Promise(r=>setTimeout(r,25));
   }
   log(L.cfg.model+' → '+pk.map(hex).join(' | '));
 }
 // Latest command per light wins, so dragging a slider never queues a backlog.
-function send(L,cmd){ L.pending=cmd; if(L.busy) return; L.busy=true;
+function send(L,cmd){ if(!L.enabled) return; L.pending=cmd; if(L.busy) return; L.busy=true;
   (async()=>{ while(L.pending){ const c=L.pending; L.pending=null; await write(L,packets(L,c)); } L.busy=false; })(); }
 
-async function connect(L){
-  L.st.textContent='connecting…';
+function propsOf(c){const p=c.properties,o=[];['read','write','writeWithoutResponse','notify','indicate'].forEach(k=>{if(p[k])o.push(k==='writeWithoutResponse'?'write-no-rsp':k)});return o.join(',');}
+async function enumerate(L,srv){
+  const tree=[];
   try{
-    const srv=await L.dev.gatt.connect();
-    const svc=await srv.getPrimaryService(SVC);
-    L.ch=await svc.getCharacteristic(CTL);
-    L.st.textContent='connected'; L.st.style.color='var(--ok)'; log('connected '+L.dev.name); if(L.s.on) send(L,L.s.mode);
-  }catch(e){ L.st.textContent='not connected — tap Reconnect'; L.st.style.color='var(--bad)'; log('connect '+L.dev.name+': '+e.message); }
+    const ss=await srv.getPrimaryServices();
+    for(const s of ss){ const e={uuid:s.uuid,chars:[]};
+      try{ for(const c of await s.getCharacteristics()) e.chars.push({uuid:c.uuid,props:propsOf(c),c}); }catch(err){ e.err=err.message; }
+      tree.push(e); }
+  }catch(e){ L.treeErr=e.message; }
+  L.tree=tree; return tree;
 }
+function treeText(L){
+  if(!L.tree) return 'Not inspected yet. Tap Inspect.';
+  if(!L.tree.length) return 'No readable services'+(L.treeErr?' ('+L.treeErr+')':'')+'.\nThe browser only exposes services listed in optionalServices.';
+  return L.tree.map(s=>'SERVICE '+s.uuid+(SVC_NAMES[s.uuid]?'  ['+SVC_NAMES[s.uuid]+']':'')+(s.err?'  ERR '+s.err:'')+'\n'+
+    s.chars.map(c=>'  '+c.uuid+(SVC_NAMES[c.uuid]?'  ['+SVC_NAMES[c.uuid]+']':'')+'  '+c.props).join('\n')).join('\n');
+}
+function onNotify(L,ev){
+  const v=new Uint8Array(ev.target.value.buffer), a=[...v]; log(L.cfg.model+' ← '+hex(a));
+  if(a[0]===0x78&&a[1]===2) L.status=(L.status||'')+' power:'+(a[3]===1?'ON':a[3]===2?'STANDBY':a[3]);
+  if(a[0]===0x78&&a[1]===1) L.status=(L.status||'')+' channel:'+a[3];
+  L.note('Light replied: '+hex(a)+(L.status?'  ('+L.status.trim()+')':'')); drawDiag();
+}
+async function connectNow(L){
+  L.state='connecting'; L.paint(); drawDiag();
+  try{
+    if(L.dev.gatt.connected) { try{L.dev.gatt.disconnect();}catch(e){} await new Promise(r=>setTimeout(r,300)); }
+    const srv=await L.dev.gatt.connect();
+    await enumerate(L,srv);
+    L.ch=null; L.ntf=null;
+    const s=L.tree.find(x=>x.uuid===SVC); const c=s&&s.chars.find(x=>x.uuid===CTL), n=s&&s.chars.find(x=>x.uuid===NTF);
+    L.hasCtl=!!c; if(c) L.ch=c.c;
+    if(n){ try{ await n.c.startNotifications(); n.c.addEventListener('characteristicvaluechanged',ev=>onNotify(L,ev)); L.ntf=n.c; }catch(e){ log('notify: '+e.message); } }
+    L.state=L.hasCtl?'connected':'connected (no Neewer control service)'; L.err='';
+    log('connected '+L.dev.name+' services:'+L.tree.length);
+  }catch(e){ L.state='not connected'; L.err=e.message; pushErr(L.dev.name||L.dev.id,'connect: '+e.message); }
+  L.paint(); drawDiag();
+  if(L.enabled&&L.ch) send(L,L.s.on?L.s.mode:'power');
+}
+const connect=L=>enqueue(()=>connectNow(L));
+
 function addLight(dev){
   if(lights.find(l=>l.dev.id===dev.id)) return;
-  const key=dev.name||dev.id, cfg={...guess(dev.name),...(store[key]?.cfg||{})};
-  const s={on:true,b:50,t:Math.min(cfg.tmax,5600),h:0,sat:100,mode:'cct',...(store[key]?.s||{})};
-  const L={dev,cfg,s,key}; lights.push(L);
+  const key=dev.name||dev.id, saved=store[key]||{}, id=identify(dev.name);
+  const cfg={...id,...(saved.cfg||{})}; cfg.caps={...id.caps,...((saved.cfg||{}).caps||{})};
+  const s={on:true,b:50,t:Math.min(cfg.tmax,5600),h:0,sat:100,mode:'cct',...(saved.s||{})};
+  const L={dev,cfg,s,key,enabled:saved.enabled!==undefined?saved.enabled:id.neewerNamed,state:'new',tree:null};
+  lights.push(L);
   const el=document.createElement('div'); el.className='card';
-  el.innerHTML=`<div class="row"><h2>${cfg.model}</h2><button class="pw">On</button></div>
-  <div class="st">${dev.name||''}</div><div class="st stt"></div>
-  ${cfg.rgb?'<div class="seg"><button data-m="cct">White</button><button data-m="hsi">Colour</button></div>':''}
-  <label>Brightness <span class="bv"></span>%</label><input type="range" class="b" min="0" max="100">
-  <div class="cct"><label>Colour temp <span class="tv"></span>K</label><input type="range" class="t" min="${cfg.tmin}" max="${cfg.tmax}" step="100"></div>
-  <div class="hsi" style="display:none"><label>Hue <span class="hv"></span>°</label><input type="range" class="h hue" min="0" max="360">
-  <label>Saturation <span class="sv"></span>%</label><input type="range" class="sa" min="0" max="100"></div>
-  <details><summary>Settings / fix it</summary>
-   <label>Protocol (change this if the light ignores you)</label><select class="pr">${Object.entries(PROTOS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select>
-   <label>MAC (only for Infinity lights)</label><input type="text" class="mac" placeholder="AA:BB:CC:DD:EE:FF">
-   <div class="row" style="margin-top:10px"><button class="blink grow">Blink test</button><button class="rc grow">Reconnect</button><button class="rm">Remove</button></div>
+  el.innerHTML=`<div class="row"><h2 class="nm"></h2><span class="bdg"></span></div>
+  <div class="st idl"></div><div class="st stt"></div><div class="note nt" hidden></div>
+  <div class="ctl">
+   <div class="row" style="margin-top:8px"><button class="pw grow">On</button></div>
+   <div class="seg mseg"><button data-m="cct">White</button><button data-m="hsi">Colour</button></div>
+   <div class="rbri"><label>Brightness <span class="bv"></span>%</label><input type="range" class="b" min="0" max="100"></div>
+   <div class="cct rcct"><label>Colour temp <span class="tv"></span>K</label><input type="range" class="t" step="100"></div>
+   <div class="hsi rrgb"><label>Hue <span class="hv"></span>°</label><input type="range" class="h hue" min="0" max="360">
+   <label>Saturation <span class="sv"></span>%</label><input type="range" class="sa" min="0" max="100"></div>
+  </div>
+  <div class="row" style="margin-top:10px"><button class="enable p grow">Enable controls</button><button class="insp sm">Inspect</button><button class="rc sm">Reconnect</button></div>
+  <details><summary>Bluetooth details &amp; settings</summary>
+   <pre class="tree"></pre>
+   <label>Protocol (change if the light ignores you)</label><select class="pr">${Object.entries(PROTOS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select>
+   <label>MAC (Infinity lights only; auto-filled when the browser exposes it)</label><input type="text" class="mac" placeholder="AA:BB:CC:DD:EE:FF">
+   <label>Controls this light has (auto-detected from model; correct if wrong)</label>
+   <div class="chk"><label><input type="checkbox" class="cb-cct"> White/CCT</label><label><input type="checkbox" class="cb-rgb"> RGB colour</label></div>
+   <label>Colour temp range (K)</label><div class="row"><input type="text" class="tmin" style="width:45%"><input type="text" class="tmax" style="width:45%"></div>
+   <div class="row" style="margin-top:10px"><button class="blink sm grow">Blink test</button><button class="qry sm grow">Ask light status</button><button class="rm sm">Remove</button></div>
   </details>`;
-  $('lights').appendChild(el); $('allCard').style.display=''; $('preCard').style.display='';
-  const q=c=>el.querySelector(c); L.st=q('.stt');
-  const persist=()=>{store[key]={cfg:L.cfg,s:L.s};save();};
-  const paint=()=>{ q('.pw').textContent=s.on?'On':'Off'; q('.pw').className='pw '+(s.on?'on':'off');
-    q('.b').value=s.b;q('.bv').textContent=s.b;q('.t').value=s.t;q('.tv').textContent=s.t;
+  $('lights').appendChild(el);
+  const q=c=>el.querySelector(c);
+  L.note=(t,warn)=>{const n=q('.nt');n.textContent=t||'';n.hidden=!t;n.className='note nt'+(warn?' w':'');};
+  const persist=()=>{store[key]={cfg:L.cfg,s,enabled:L.enabled};save();};
+  L.persist=persist;
+  L.paint=()=>{
+    const c=L.cfg; q('.nm').textContent=c.model;
+    q('.idl').textContent=(dev.name||'(no name)')+' · '+(c.known?'identified: ':'')+c.why+' · protocol '+resolveProto(c);
+    q('.stt').textContent=L.state+(L.err?' — '+L.err:''); q('.stt').style.color=L.state==='connected'?'var(--ok)':(L.state.startsWith('connect')?'var(--dim)':'var(--bad)');
+    q('.bdg').innerHTML=['bri','cct','rgb'].map(k=>`<span class="badge ${c.caps[k]?'y':''}">${k.toUpperCase()}</span>`).join('');
+    q('.ctl').style.display=L.enabled?'':'none'; q('.enable').style.display=L.enabled?'none':'';
+    q('.pw').textContent=s.on?'On':'Off'; q('.pw').className='pw grow '+(s.on?'on':'off');
+    if(!c.caps.rgb&&s.mode==='hsi') s.mode='cct';
+    q('.mseg').style.display=c.caps.rgb?'':'none';
+    q('.rcct').style.display=(c.caps.cct&&s.mode==='cct')?'':'none'; q('.rrgb').style.display=(c.caps.rgb&&s.mode==='hsi')?'':'none';
+    const t=q('.t'); t.min=c.tmin; t.max=c.tmax; if(s.t<c.tmin) s.t=c.tmin; if(s.t>c.tmax) s.t=c.tmax;
+    q('.b').value=s.b;q('.bv').textContent=s.b;t.value=s.t;q('.tv').textContent=s.t;
     q('.h').value=s.h;q('.hv').textContent=s.h;q('.sa').value=s.sat;q('.sv').textContent=s.sat;
-    q('.cct').style.display=s.mode==='cct'?'':'none';q('.hsi').style.display=s.mode==='hsi'?'':'none';
     el.querySelectorAll('[data-m]').forEach(b=>b.classList.toggle('sel',b.dataset.m===s.mode));
-    q('.pr').value=L.cfg.proto;q('.mac').value=L.cfg.mac||''; };
-  L.paint=paint; paint();
-  q('.pw').onclick=()=>{s.on=!s.on;paint();send(L,'power');persist();};
+    if(document.activeElement!==q('.pr')) q('.pr').value=c.proto; if(document.activeElement!==q('.mac')) q('.mac').value=c.mac||'';
+    q('.cb-cct').checked=!!c.caps.cct; q('.cb-rgb').checked=!!c.caps.rgb;
+    if(document.activeElement!==q('.tmin')) q('.tmin').value=c.tmin; if(document.activeElement!==q('.tmax')) q('.tmax').value=c.tmax;
+    q('.tree').textContent=treeText(L);
+    if(!L.enabled&&L.hasCtl&&!L.nt1){ L.nt1=1; L.note('Neewer control service found (69400001/69400002). Tap Enable controls to start sending commands.'); }
+    if(L.enabled&&c.inf===1&&macB(c.mac).length!==6&&c.proto==='auto') L.note('This model uses the Infinity protocol which needs its MAC. Trying classic commands; if nothing happens, enter the MAC below or pick Infinity-lite / Try everything.',true);
+  };
+  L.paint(); $('allCard').style.display=''; $('preCard').style.display='';
   const lv=()=>send(L,s.mode);
-  q('.b').oninput=e=>{s.b=+e.target.value;paint();lv();persist();};
-  q('.t').oninput=e=>{s.t=+e.target.value;paint();lv();persist();};
-  q('.h').oninput=e=>{s.h=+e.target.value;paint();lv();persist();};
-  q('.sa').oninput=e=>{s.sat=+e.target.value;paint();lv();persist();};
-  el.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{s.mode=b.dataset.m;paint();lv();persist();});
-  q('.pr').onchange=e=>{L.cfg.proto=e.target.value;persist();lv();};
-  q('.mac').onchange=e=>{L.cfg.mac=e.target.value.trim().toUpperCase();persist();};
+  q('.pw').onclick=()=>{s.on=!s.on;L.paint();send(L,'power');if(s.on)send(L,s.mode);persist();};
+  q('.b').oninput=e=>{s.b=+e.target.value;L.paint();lv();persist();};
+  q('.t').oninput=e=>{s.t=+e.target.value;L.paint();lv();persist();};
+  q('.h').oninput=e=>{s.h=+e.target.value;L.paint();lv();persist();};
+  q('.sa').oninput=e=>{s.sat=+e.target.value;L.paint();lv();persist();};
+  el.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{s.mode=b.dataset.m;L.paint();lv();persist();});
+  q('.pr').onchange=e=>{L.cfg.proto=e.target.value;persist();L.paint();lv();};
+  q('.mac').onchange=e=>{L.cfg.mac=e.target.value.trim().toUpperCase();persist();L.paint();};
+  q('.cb-cct').onchange=e=>{L.cfg.caps.cct=e.target.checked;persist();L.paint();};
+  q('.cb-rgb').onchange=e=>{L.cfg.caps.rgb=e.target.checked;persist();L.paint();};
+  q('.tmin').onchange=e=>{L.cfg.tmin=Math.max(1000,+e.target.value||3200);persist();L.paint();};
+  q('.tmax').onchange=e=>{L.cfg.tmax=Math.max(L.cfg.tmin,+e.target.value||5600);persist();L.paint();};
+  q('.enable').onclick=()=>{L.enabled=true;persist();L.paint();if(L.ch)send(L,s.on?s.mode:'power');else connect(L);};
+  q('.insp').onclick=async()=>{ await connect(L); q('details').open=true; };
   q('.rc').onclick=()=>connect(L);
-  q('.rm').onclick=()=>{L.removed=true;try{dev.gatt.disconnect()}catch(e){};lights.splice(lights.indexOf(L),1);el.remove();};
-  q('.blink').onclick=async()=>{for(const on of [false,true,false,true]){s.on=on;await write(L,packets(L,'power'));await new Promise(r=>setTimeout(r,700));}paint();};
-  dev.addEventListener('gattserverdisconnected',()=>{L.ch=null;if(L.removed)return;L.st.textContent='disconnected — reconnecting…';L.st.style.color='var(--bad)';
+  q('.rm').onclick=()=>{L.removed=true;try{dev.gatt.disconnect()}catch(e){};lights.splice(lights.indexOf(L),1);el.remove();drawDiag();};
+  q('.blink').onclick=async()=>{ if(!L.enabled){L.enabled=true;persist();L.paint();} const keep=s.on;
+    for(const on of [false,true,false,true]){s.on=on;await write(L,packets(L,'power'));await new Promise(r=>setTimeout(r,700));} s.on=keep;
+    await write(L,packets(L,'power')); L.paint(); };
+  q('.qry').onclick=async()=>{ L.status=''; L.note('Asked the light for its status… (a Neewer light answers on the notify channel)');
+    await write(L,[[0x78,0x85,0,0xFD],[0x78,0x84,0,0xFC]]); setTimeout(()=>{ if(!L.status) L.note('No reply. Some models never answer status queries; that alone does not mean controls fail.',true); },2500); };
+  dev.addEventListener('gattserverdisconnected',()=>{L.ch=null;L.ntf=null;if(L.removed)return;L.state='disconnected — reconnecting…';L.paint();drawDiag();
     let n=0;const retry=async()=>{if(L.removed||L.ch)return;await connect(L);if(!L.ch&&++n<6)setTimeout(retry,2000*n);};setTimeout(retry,1000);});
+  // Learn the MAC from the advert if the browser lets us (manufacturer data = reversed first 4 MAC bytes, company id = last 2).
+  if(dev.watchAdvertisements){ dev.addEventListener('advertisementreceived',ev=>{
+      try{ if(macB(L.cfg.mac).length===6) return; for(const [cid,dv] of ev.manufacturerData){ const b=[...new Uint8Array(dv.buffer,dv.byteOffset,dv.byteLength)].reverse();
+        if(b.length===4){ L.cfg.mac=[...b,cid>>8,cid&255].map(v=>v.toString(16).padStart(2,'0')).join(':').toUpperCase(); persist(); log('MAC from advert: '+L.cfg.mac); L.paint(); } } }catch(e){} });
+    dev.watchAdvertisements().catch(()=>{}); }
   connect(L);
 }
-async function pick(all){
-  try{
-    const opts=all?{acceptAllDevices:true,optionalServices:[SVC]}
-      :{filters:[{services:[SVC]},{namePrefix:'NEEWER'},{namePrefix:'NW-'},{namePrefix:'NW'},{namePrefix:'XT-'},{namePrefix:'SL'},{namePrefix:'NH-'}],optionalServices:[SVC]};
-    addLight(await navigator.bluetooth.requestDevice(opts));
-  }catch(e){ log('pick: '+e.message); }
+async function pick(){
+  const tries=[{acceptAllDevices:true,optionalServices:OPT},{acceptAllDevices:true,optionalServices:[SVC,AUX]}];
+  for(let i=0;i<tries.length;i++){
+    try{ addLight(await navigator.bluetooth.requestDevice(tries[i])); return; }
+    catch(e){ if(e.name==='NotFoundError'||/cancel/i.test(e.message)){ log('picker closed: '+e.message); return; }
+      pushErr('picker','requestDevice('+(i?'minimal':'full')+' services): '+e.name+' '+e.message); }
+  }
 }
-// Presets: snapshot every light's state by name; applying sends power + colour to each light that matches.
+// ---- diagnostics
+function drawDiag(){
+  const b=navigator.bluetooth, caps=[
+    'navigator.bluetooth: '+(b?'yes':'NO'),'requestDevice: '+(b&&b.requestDevice?'yes':'no'),'getDevices: '+(b&&b.getDevices?'yes':'no'),
+    'watchAdvertisements: '+(window.BluetoothDevice&&BluetoothDevice.prototype.watchAdvertisements?'yes':'no'),'requestLEScan: '+(b&&b.requestLEScan?'yes':'no')];
+  const devs=lights.length?lights.map(L=>'• '+(L.dev.name||'(no name)')+'  id '+L.dev.id.slice(0,10)+'…\n    '+L.state+(L.err?' — '+L.err:'')+'\n    '+L.cfg.model+' | '+L.cfg.why+' | proto '+resolveProto(L.cfg)+
+    ' | controls: '+['bri','cct','rgb'].filter(k=>L.cfg.caps[k]).join('+')+(L.enabled?' | ENABLED':' | inspect-only')+
+    '\n    services: '+(L.tree?L.tree.map(s=>s.uuid.slice(0,8)+'('+s.chars.length+')').join(' ')||'none':'not inspected')).join('\n'):'(no devices added yet)';
+  $('dgReport').textContent='CAPABILITIES\n'+caps.join('\n')+'\n\nDEVICES\n'+devs+'\n\nRECENT ERRORS\n'+(errs.join('\n')||'(none)');
+}
+$('dgCopy').onclick=async()=>{ drawDiag(); const t=$('dgReport').textContent+'\n\nLOG\n'+logEl.textContent;
+  try{ await navigator.clipboard.writeText(t); log('report copied'); }catch(e){ const r=document.createRange(); r.selectNodeContents($('dgReport')); const s=getSelection(); s.removeAllRanges(); s.addRange(r); log('select-all done; copy manually'); } };
+$('dgScan').onclick=async()=>{ const o=$('dgScanOut'); if(!navigator.bluetooth||!navigator.bluetooth.requestLEScan){ o.textContent='Passive scanning is not available in this browser. Use + Find lights; its picker lists every nearby device.'; return; }
+  o.textContent='Scanning 10 s…'; const seen={};
+  const h=ev=>{ const n=ev.device&&ev.device.name||'(no name)'; seen[n+' '+(ev.device?ev.device.id.slice(0,6):'')]={rssi:ev.rssi,uuids:(ev.uuids||[]).length}; };
+  navigator.bluetooth.addEventListener('advertisementreceived',h);
+  try{ const sc=await navigator.bluetooth.requestLEScan({acceptAllAdvertisements:true}); await new Promise(r=>setTimeout(r,10000)); sc.stop(); }catch(e){ pushErr('scan',e.message); }
+  navigator.bluetooth.removeEventListener('advertisementreceived',h);
+  o.textContent=Object.keys(seen).length?Object.entries(seen).map(([k,v])=>k+'  rssi '+v.rssi).join('\n'):'No advertisements seen (or scan not permitted).'; };
+// ---- all lights + presets (unchanged behaviour)
+const en=()=>lights.filter(L=>L.enabled);
+$('add').onclick=pick;
+$('allOn').onclick=()=>en().forEach(L=>{L.s.on=true;L.paint();send(L,'power');send(L,L.s.mode)});
+$('allOff').onclick=()=>en().forEach(L=>{L.s.on=false;L.paint();send(L,'power')});
+$('allB').oninput=e=>{$('allBv').textContent=e.target.value;en().forEach(L=>{L.s.b=+e.target.value;L.paint();send(L,L.s.mode);L.persist()})};
+$('allT').oninput=e=>{$('allTv').textContent=e.target.value;en().forEach(L=>{L.s.t=Math.max(L.cfg.tmin,Math.min(L.cfg.tmax,+e.target.value));L.s.mode='cct';L.paint();send(L,'cct');L.persist()})};
 const presets=JSON.parse(localStorage.getItem('nwp')||'{}');
 function drawPresets(){ const box=$('preList'); box.innerHTML='';
   Object.keys(presets).forEach(n=>{ const b=document.createElement('button'); b.textContent=n; b.className='grow';
-    b.onclick=async()=>{ for(const L of lights){ const v=presets[n][L.key]; if(!v) continue; Object.assign(L.s,v); L.paint();
-        store[L.key]={cfg:L.cfg,s:L.s}; await write(L,packets(L,'power')); if(L.s.on) await write(L,packets(L,L.s.mode)); } save(); log('preset '+n); };
+    b.onclick=async()=>{ for(const L of lights){ const v=presets[n][L.key]; if(!v||!L.enabled) continue; Object.assign(L.s,v); L.paint();
+        await write(L,packets(L,'power')); if(L.s.on) await write(L,packets(L,L.s.mode)); L.persist(); } log('preset '+n); };
     const x=document.createElement('button'); x.textContent='✕'; x.onclick=()=>{ if(confirmDel(n)){delete presets[n];localStorage.setItem('nwp',JSON.stringify(presets));drawPresets();} };
     const w=document.createElement('div'); w.className='row'; w.style.width='100%'; w.append(b,x); box.append(w); }); }
 let armed=null; function confirmDel(n){ if(armed===n){armed=null;return true;} armed=n; log('tap ✕ again to delete '+n); setTimeout(()=>armed=null,3000); return false; }
 $('preSave').onclick=()=>{ const n=$('preName').value.trim()||('Preset '+(Object.keys(presets).length+1)); presets[n]={};
   lights.forEach(L=>presets[n][L.key]={...L.s}); localStorage.setItem('nwp',JSON.stringify(presets)); $('preName').value=''; drawPresets(); };
-drawPresets();
-if(navigator.bluetooth?.getDevices) navigator.bluetooth.getDevices().then(ds=>ds.forEach(addLight)).catch(()=>{});
+drawPresets(); drawDiag();
+if(navigator.bluetooth&&navigator.bluetooth.getDevices) navigator.bluetooth.getDevices().then(ds=>ds.forEach(addLight)).catch(()=>{});
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden) lights.forEach(L=>{ if(!L.ch&&!L.removed&&L.state!=='connecting') connect(L); }); });
 if(!navigator.bluetooth){ $('nobt').style.display=''; }
-$('add').onclick=()=>pick(false); $('addAll').onclick=()=>pick(true);
-$('allOn').onclick=()=>lights.forEach(L=>{L.s.on=true;L.paint();send(L,'power')});
-$('allOff').onclick=()=>lights.forEach(L=>{L.s.on=false;L.paint();send(L,'power')});
-$('allB').oninput=e=>{$('allBv').textContent=e.target.value;lights.forEach(L=>{L.s.b=+e.target.value;L.paint();send(L,L.s.mode)})};
-$('allT').oninput=e=>{$('allTv').textContent=e.target.value;lights.forEach(L=>{L.s.t=Math.max(L.cfg.tmin,Math.min(L.cfg.tmax,+e.target.value));L.s.mode='cct';L.paint();send(L,'cct')})};
 </script>
 </body>
 </html>
