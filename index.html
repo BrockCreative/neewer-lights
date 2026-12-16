@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Neewer Lights</title>
+<style>
+:root{--bg:#0d1117;--card:#161b22;--line:#30363d;--txt:#e6edf3;--dim:#8b949e;--acc:#3b82f6;--ok:#22c55e;--bad:#ef4444}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:16px -apple-system,system-ui,sans-serif;padding:16px 14px 60px;padding-top:max(16px,env(safe-area-inset-top))}
+h1{font-size:22px;margin:0 0 4px}.sub{color:var(--dim);font-size:13px;margin-bottom:14px}
+button{font:inherit;border:0;border-radius:12px;padding:12px 14px;background:#21262d;color:var(--txt);font-weight:600}
+button.p{background:var(--acc)}button.on{background:var(--ok);color:#000}button.off{background:#21262d}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.grow{flex:1}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin:12px 0}
+.card h2{font-size:17px;margin:0;flex:1}.st{font-size:12px;color:var(--dim)}
+label{display:block;font-size:13px;color:var(--dim);margin:12px 0 4px}
+input[type=range]{width:100%;height:34px;accent-color:var(--acc)}
+select,input[type=text]{font:inherit;background:#0d1117;color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:8px;width:100%}
+.hue{background:linear-gradient(90deg,red,#ff0,lime,cyan,blue,#f0f,red);border-radius:8px}
+.warn{background:#3b1d1d;border:1px solid #7f1d1d;border-radius:12px;padding:12px;font-size:14px}
+details{margin-top:10px;font-size:14px}summary{color:var(--dim)}
+.log{font:11px ui-monospace,monospace;color:var(--dim);white-space:pre-wrap;max-height:160px;overflow:auto;margin-top:8px}
+.seg{display:flex;gap:6px;margin-top:10px}.seg button{flex:1;padding:9px}.seg button.sel{background:var(--acc)}
+</style>
+</head>
+<body>
+<h1>Neewer Lights</h1>
+<div class="sub">Phone → light over Bluetooth. Close the Neewer app first (a light talks to one app at a time).</div>
+<div id="nobt" class="warn" style="display:none">This browser has no Bluetooth access. On iPhone, open this page in the free <b>Bluefy</b> app (App Store), not Safari.</div>
+<div class="row"><button class="p grow" id="add">+ Add light</button><button id="addAll">Show all devices</button></div>
+
+<div class="card" id="allCard" style="display:none">
+  <div class="row"><h2>All lights</h2><button id="allOn" class="on">On</button><button id="allOff">Off</button></div>
+  <label>Brightness <span id="allBv">50</span>%</label><input type="range" id="allB" min="0" max="100" value="50">
+  <label>Colour temp <span id="allTv">5600</span>K</label><input type="range" id="allT" min="2500" max="10000" step="100" value="5600">
+</div>
+<div class="card" id="preCard" style="display:none">
+  <div class="row"><h2>Presets</h2><button id="preSave" class="p">Save current</button></div>
+  <input type="text" id="preName" placeholder="Preset name (e.g. Talking head)" style="margin-top:10px">
+  <div id="preList" class="row" style="margin-top:10px"></div>
+</div>
+<div id="lights"></div>
+<details><summary>Log</summary><div class="log" id="log"></div></details>
+
+<script>
+const SVC='69400001-b5a3-f393-e0a9-e50e24dcca99', CTL='69400002-b5a3-f393-e0a9-e50e24dcca99';
+// Lights already identified from the PC scan (10 Dec 2026). iPhones hide MAC addresses, so known ones live here.
+const KNOWN={
+  'NEEWER-RGB168':{model:'RGB168',proto:'lite',mac:'FC:51:5A:6C:1C:A8',tmin:2500,tmax:8500,rgb:true},
+  '20220014':{model:'CB60B',proto:'cb60b',mac:'D1:A1:78:0A:55:6D',tmin:3200,tmax:5600,rgb:false},
+};
+const PROTOS={auto:'Auto (try all)',classic:'Classic',cb60b:'CB60B / COB',lite:'Infinity-lite',inf:'Infinity (needs MAC)'};
+const $=id=>document.getElementById(id), logEl=$('log');
+const log=m=>{logEl.textContent=new Date().toLocaleTimeString()+' '+m+'\n'+logEl.textContent.slice(0,4000)};
+const lights=[];
+const store=JSON.parse(localStorage.getItem('nw')||'{}'); const save=()=>localStorage.setItem('nw',JSON.stringify(store));
+
+function guess(name){
+  name=name||'';
+  for(const k in KNOWN) if(name.includes(k)) return {...KNOWN[k]};
+  const m=name.match(/^XT-([0-9A-F]{12})$/i);
+  if(m) return {model:'XT light',proto:'auto',mac:m[1].match(/../g).join(':'),tmin:2700,tmax:6500,rgb:false};
+  if(/RGB/i.test(name)) return {model:name,proto:'auto',mac:'',tmin:2500,tmax:10000,rgb:true};
+  return {model:name||'Light',proto:'auto',mac:'',tmin:2700,tmax:6500,rgb:false};
+}
+const ck=a=>[...a,a.reduce((s,v)=>s+v,0)&255];
+const macB=m=>(m||'').split(':').filter(Boolean).map(h=>parseInt(h,16));
+// Build the packet list for one command in the chosen protocol.
+function packets(L,cmd){
+  const p=L.cfg.proto, mac=macB(L.cfg.mac), hasMac=mac.length===6, out=[];
+  const want=x=>p===x||p==='auto';
+  const bri=Math.round(L.s.b), cct=Math.max(25,Math.min(100,Math.round(L.s.t/100))), gm=50;
+  if(cmd==='power'){
+    const on=L.s.on;
+    if(want('classic')||want('cb60b')||want('lite')) out.push(ck([0x78,0x81,1,on?1:2]));
+    if(want('inf')&&hasMac) out.push(ck([0x78,0x8D,8,...mac,0x81,on?1:0]));
+  }else if(cmd==='cct'){
+    if(want('cb60b')) out.push(ck([0x78,0x87,5,bri,cct,0x32,0,0]));
+    if(want('lite')) out.push(ck([0x78,0x87,3,bri,cct,gm]));
+    if(want('classic')){out.push(ck([0x78,0x87,2,bri,cct]));out.push(ck([0x78,0x82,1,bri]),ck([0x78,0x83,1,cct]));}
+    if(want('inf')&&hasMac) out.push(ck([0x78,0x90,11,...mac,0x87,bri,cct,gm,4]));
+  }else if(cmd==='hsi'){
+    const h=Math.round(L.s.h), s=Math.round(L.s.sat);
+    if(want('classic')||want('lite')||want('cb60b')) out.push(ck([0x78,0x86,4,h&255,h>>8,s,bri]));
+    if(want('inf')&&hasMac) out.push(ck([0x78,0x8F,12,...mac,0x86,h&255,h>>8,s,bri,0]));
+  }
+  return out;
+}
+const hex=a=>a.map(v=>v.toString(16).padStart(2,'0')).join(' ');
+async function write(L,pk){
+  if(!L.ch) return;
+  for(const a of pk){
+    const u=new Uint8Array(a);
+    try{ if(L.ch.writeValueWithoutResponse && L.ch.properties.writeWithoutResponse) await L.ch.writeValueWithoutResponse(u); else await L.ch.writeValue(u); }
+    catch(e){ log(L.cfg.model+' write failed: '+e.message); }
+    await new Promise(r=>setTimeout(r,25));
+  }
+  log(L.cfg.model+' → '+pk.map(hex).join(' | '));
+}
+// Latest command per light wins, so dragging a slider never queues a backlog.
+function send(L,cmd){ L.pending=cmd; if(L.busy) return; L.busy=true;
+  (async()=>{ while(L.pending){ const c=L.pending; L.pending=null; await write(L,packets(L,c)); } L.busy=false; })(); }
+
+async function connect(L){
+  L.st.textContent='connecting…';
+  try{
+    const srv=await L.dev.gatt.connect();
+    const svc=await srv.getPrimaryService(SVC);
+    L.ch=await svc.getCharacteristic(CTL);
+    L.st.textContent='connected'; L.st.style.color='var(--ok)'; log('connected '+L.dev.name); if(L.s.on) send(L,L.s.mode);
+  }catch(e){ L.st.textContent='not connected — tap Reconnect'; L.st.style.color='var(--bad)'; log('connect '+L.dev.name+': '+e.message); }
+}
+function addLight(dev){
+  if(lights.find(l=>l.dev.id===dev.id)) return;
+  const key=dev.name||dev.id, cfg={...guess(dev.name),...(store[key]?.cfg||{})};
+  const s={on:true,b:50,t:Math.min(cfg.tmax,5600),h:0,sat:100,mode:'cct',...(store[key]?.s||{})};
+  const L={dev,cfg,s,key}; lights.push(L);
+  const el=document.createElement('div'); el.className='card';
+  el.innerHTML=`<div class="row"><h2>${cfg.model}</h2><button class="pw">On</button></div>
+  <div class="st">${dev.name||''}</div><div class="st stt"></div>
+  ${cfg.rgb?'<div class="seg"><button data-m="cct">White</button><button data-m="hsi">Colour</button></div>':''}
+  <label>Brightness <span class="bv"></span>%</label><input type="range" class="b" min="0" max="100">
+  <div class="cct"><label>Colour temp <span class="tv"></span>K</label><input type="range" class="t" min="${cfg.tmin}" max="${cfg.tmax}" step="100"></div>
+  <div class="hsi" style="display:none"><label>Hue <span class="hv"></span>°</label><input type="range" class="h hue" min="0" max="360">
+  <label>Saturation <span class="sv"></span>%</label><input type="range" class="sa" min="0" max="100"></div>
+  <details><summary>Settings / fix it</summary>
+   <label>Protocol (change this if the light ignores you)</label><select class="pr">${Object.entries(PROTOS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select>
+   <label>MAC (only for Infinity lights)</label><input type="text" class="mac" placeholder="AA:BB:CC:DD:EE:FF">
+   <div class="row" style="margin-top:10px"><button class="blink grow">Blink test</button><button class="rc grow">Reconnect</button><button class="rm">Remove</button></div>
+  </details>`;
+  $('lights').appendChild(el); $('allCard').style.display=''; $('preCard').style.display='';
+  const q=c=>el.querySelector(c); L.st=q('.stt');
+  const persist=()=>{store[key]={cfg:L.cfg,s:L.s};save();};
+  const paint=()=>{ q('.pw').textContent=s.on?'On':'Off'; q('.pw').className='pw '+(s.on?'on':'off');
+    q('.b').value=s.b;q('.bv').textContent=s.b;q('.t').value=s.t;q('.tv').textContent=s.t;
+    q('.h').value=s.h;q('.hv').textContent=s.h;q('.sa').value=s.sat;q('.sv').textContent=s.sat;
+    q('.cct').style.display=s.mode==='cct'?'':'none';q('.hsi').style.display=s.mode==='hsi'?'':'none';
+    el.querySelectorAll('[data-m]').forEach(b=>b.classList.toggle('sel',b.dataset.m===s.mode));
+    q('.pr').value=L.cfg.proto;q('.mac').value=L.cfg.mac||''; };
+  L.paint=paint; paint();
+  q('.pw').onclick=()=>{s.on=!s.on;paint();send(L,'power');persist();};
+  const lv=()=>send(L,s.mode);
+  q('.b').oninput=e=>{s.b=+e.target.value;paint();lv();persist();};
+  q('.t').oninput=e=>{s.t=+e.target.value;paint();lv();persist();};
+  q('.h').oninput=e=>{s.h=+e.target.value;paint();lv();persist();};
+  q('.sa').oninput=e=>{s.sat=+e.target.value;paint();lv();persist();};
+  el.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{s.mode=b.dataset.m;paint();lv();persist();});
+  q('.pr').onchange=e=>{L.cfg.proto=e.target.value;persist();lv();};
+  q('.mac').onchange=e=>{L.cfg.mac=e.target.value.trim().toUpperCase();persist();};
+  q('.rc').onclick=()=>connect(L);
+  q('.rm').onclick=()=>{L.removed=true;try{dev.gatt.disconnect()}catch(e){};lights.splice(lights.indexOf(L),1);el.remove();};
+  q('.blink').onclick=async()=>{for(const on of [false,true,false,true]){s.on=on;await write(L,packets(L,'power'));await new Promise(r=>setTimeout(r,700));}paint();};
+  dev.addEventListener('gattserverdisconnected',()=>{L.ch=null;if(L.removed)return;L.st.textContent='disconnected — reconnecting…';L.st.style.color='var(--bad)';
+    let n=0;const retry=async()=>{if(L.removed||L.ch)return;await connect(L);if(!L.ch&&++n<6)setTimeout(retry,2000*n);};setTimeout(retry,1000);});
+  connect(L);
+}
+async function pick(all){
+  try{
+    const opts=all?{acceptAllDevices:true,optionalServices:[SVC]}
+      :{filters:[{services:[SVC]},{namePrefix:'NEEWER'},{namePrefix:'NW-'},{namePrefix:'NW'},{namePrefix:'XT-'},{namePrefix:'SL'},{namePrefix:'NH-'}],optionalServices:[SVC]};
+    addLight(await navigator.bluetooth.requestDevice(opts));
+  }catch(e){ log('pick: '+e.message); }
+}
+// Presets: snapshot every light's state by name; applying sends power + colour to each light that matches.
+const presets=JSON.parse(localStorage.getItem('nwp')||'{}');
+function drawPresets(){ const box=$('preList'); box.innerHTML='';
+  Object.keys(presets).forEach(n=>{ const b=document.createElement('button'); b.textContent=n; b.className='grow';
+    b.onclick=async()=>{ for(const L of lights){ const v=presets[n][L.key]; if(!v) continue; Object.assign(L.s,v); L.paint();
+        store[L.key]={cfg:L.cfg,s:L.s}; await write(L,packets(L,'power')); if(L.s.on) await write(L,packets(L,L.s.mode)); } save(); log('preset '+n); };
+    const x=document.createElement('button'); x.textContent='✕'; x.onclick=()=>{ if(confirmDel(n)){delete presets[n];localStorage.setItem('nwp',JSON.stringify(presets));drawPresets();} };
+    const w=document.createElement('div'); w.className='row'; w.style.width='100%'; w.append(b,x); box.append(w); }); }
+let armed=null; function confirmDel(n){ if(armed===n){armed=null;return true;} armed=n; log('tap ✕ again to delete '+n); setTimeout(()=>armed=null,3000); return false; }
+$('preSave').onclick=()=>{ const n=$('preName').value.trim()||('Preset '+(Object.keys(presets).length+1)); presets[n]={};
+  lights.forEach(L=>presets[n][L.key]={...L.s}); localStorage.setItem('nwp',JSON.stringify(presets)); $('preName').value=''; drawPresets(); };
+drawPresets();
+if(navigator.bluetooth?.getDevices) navigator.bluetooth.getDevices().then(ds=>ds.forEach(addLight)).catch(()=>{});
+if(!navigator.bluetooth){ $('nobt').style.display=''; }
+$('add').onclick=()=>pick(false); $('addAll').onclick=()=>pick(true);
+$('allOn').onclick=()=>lights.forEach(L=>{L.s.on=true;L.paint();send(L,'power')});
+$('allOff').onclick=()=>lights.forEach(L=>{L.s.on=false;L.paint();send(L,'power')});
+$('allB').oninput=e=>{$('allBv').textContent=e.target.value;lights.forEach(L=>{L.s.b=+e.target.value;L.paint();send(L,L.s.mode)})};
+$('allT').oninput=e=>{$('allTv').textContent=e.target.value;lights.forEach(L=>{L.s.t=Math.max(L.cfg.tmin,Math.min(L.cfg.tmax,+e.target.value));L.s.mode='cct';L.paint();send(L,'cct')})};
+</script>
+</body>
+</html>
